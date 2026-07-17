@@ -249,7 +249,237 @@ app.post("/api/translate-code", async (req, res) => {
   }
 });
 
+// 🟢 API Route: AI Guided Self-Diagnosis
+app.post("/api/self-diagnose", async (req, res) => {
+  const { symptomArea, symptoms, smokeColor, carModel, fuelType } = req.body;
+  const client = getGeminiClient();
+
+  if (!client) {
+    console.log("Using simulation mode for self diagnosis");
+    const simulatedResponse = getSimulatedSelfDiagnosis(symptomArea, symptoms, smokeColor, carModel, fuelType);
+    return res.json({
+      ...simulatedResponse,
+      isSimulated: true
+    });
+  }
+
+  try {
+    const prompt = `أنت خبير فحص ميكانيكي ومستشار صيانة لورشة "الورشة الذكية" في السعودية.
+قم بتحليل مدخلات الفحص الذاتي للسيارة التالية وقدم تقريراً باللغة العربية:
+طراز السيارة: ${carModel || "عامة"}
+نوع المحرك: ${fuelType || "بنزين"}
+منطقة العطل الرئيسية: ${symptomArea}
+الأعراض الدقيقة المختارة: ${Array.isArray(symptoms) ? symptoms.join("، ") : (symptoms || "لا توجد")}
+لون دخان الشكمان: ${smokeColor || "طبيعي / لا يوجد"}
+
+حلل هذه الأعراض معاً كمنظومة متكاملة، وحدد المشكلة المحتملة بدقة، واقترح خطة عمل واضحة لمالك السيارة وفني الورشة لتشخيص وحل المشكلة.
+يجب أن تكون التكلفة التقديرية بالريال السعودي (SAR) كرقم فقط (مثال: 550).`;
+
+    const response = await client.models.generateContent({
+      model: "gemini-3.5-flash",
+      contents: prompt,
+      config: {
+        responseMimeType: "application/json",
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            diagnosisName: { type: Type.STRING, description: "اسم التشخيص المحتمل بالعربية" },
+            diagnosticSummary: { type: Type.STRING, description: "ملخص التشخيص التفصيلي للمشكلة وأسبابها" },
+            faultsList: { 
+              type: Type.ARRAY, 
+              items: { type: Type.STRING },
+              description: "الأجزاء أو القطع المحتمل تلفها"
+            },
+            urgency: { type: Type.STRING, description: "الخطورة: Immediate أو Caution أو ScheduleSoon" },
+            estimatedCost: { type: Type.INTEGER, description: "التكلفة التقريبية بالريال السعودي كرقم صحيح فقط" },
+            actionPlan: { type: Type.STRING, description: "خطة العمل المقترحة والخطوات القادمة" },
+            requiredParts: { 
+              type: Type.ARRAY, 
+              items: { type: Type.STRING },
+              description: "قطع الغيار المطلوبة للطلب"
+            },
+            estimatedTime: { type: Type.STRING, description: "الوقت المقدر للإصلاح" }
+          },
+          required: [
+            "diagnosisName",
+            "diagnosticSummary",
+            "faultsList",
+            "urgency",
+            "estimatedCost",
+            "actionPlan",
+            "requiredParts",
+            "estimatedTime"
+          ]
+        }
+      }
+    });
+
+    const text = response.text;
+    if (!text) throw new Error("Empty response from Gemini");
+    const parsedData = JSON.parse(text.trim());
+    return res.json({ ...parsedData, isSimulated: false });
+  } catch (error: any) {
+    console.error("Error during live Gemini self-diagnosis:", error);
+    const simulatedResponse = getSimulatedSelfDiagnosis(symptomArea, symptoms, smokeColor, carModel, fuelType);
+    return res.json({ ...simulatedResponse, isSimulated: true, error: error.message });
+  }
+});
+
+// 🟢 API Route: AI Visual Component Scan
+app.post("/api/visual-scan", async (req, res) => {
+  const { scanType, carModel } = req.body;
+  const client = getGeminiClient();
+
+  if (!client) {
+    console.log("Using simulation mode for visual scan");
+    const simulatedResponse = getSimulatedVisualScan(scanType, carModel);
+    return res.json({
+      ...simulatedResponse,
+      isSimulated: true
+    });
+  }
+
+  try {
+    const prompt = `أنت خبير فحص بصري وكاميرات وتحليل فني بالذكاء الاصطناعي لورشة "الورشة الذكية" في السعودية.
+قم بتحليل المكون البصري التالي للسيارة:
+نوع المسح البصري: ${scanType} (مثال: dashboard_lights لرموز الطبلون، engine_bay للمحرك من الداخل، brake_pads للعجلات والمكابح)
+طراز السيارة: ${carModel || "عامة"}
+
+حدد الجزء الدقيق المتأثر، والعطل المرصود بالمسح البصري الذكي، وقدم إحداثيات تقريبية (faultPointerX و faultPointerY كأرقام من 0 إلى 100) لتحديد مكان العطل على الرسم التخطيطي للسيارة.
+مثال للإحداثيات:
+- إذا كان العطل في المحرك/الرديتر (مقدمة السيارة): faultPointerX يتراوح بين 45-55 و faultPointerY بين 25-40.
+- إذا كان العطل في المكابح الأمامية: faultPointerX يتراوح بين 70-80 و faultPointerY بين 50-70.
+- إذا كان العطل في الشكمان أو العادم (مؤخرة السيارة): faultPointerX يتراوح بين 45-55 و faultPointerY بين 75-90.
+- إذا كان العطل في الطبلون أو الحساسات الداخلية: faultPointerX يتراوح بين 30-40 و faultPointerY بين 40-55.
+
+يجب أن تكون التكلفة بالريال السعودي كرقم فقط (مثال: 600).`;
+
+    const response = await client.models.generateContent({
+      model: "gemini-3.5-flash",
+      contents: prompt,
+      config: {
+        responseMimeType: "application/json",
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            scannedComponent: { type: Type.STRING, description: "الجزء البصري الذي تم التعرف عليه بالعربية" },
+            detectedFault: { type: Type.STRING, description: "العطل المكتشف بالمسح البصري بالعربية" },
+            faultPointerX: { type: Type.INTEGER, description: "إحداثي س على الرسم التخطيطي من 0 لـ 100" },
+            faultPointerY: { type: Type.INTEGER, description: "إحداثي ص على الرسم التخطيطي من 0 لـ 100" },
+            detailedExplanation: { type: Type.STRING, description: "شرح تفصيلي وتحليلي للمشكلة البصرية" },
+            solution: { type: Type.STRING, description: "التوصية العملية لإصلاح العطل" },
+            estimatedCost: { type: Type.INTEGER, description: "التكلفة التقديرية بالريال السعودي كرقم صحيح فقط" },
+            requiredParts: { 
+              type: Type.ARRAY, 
+              items: { type: Type.STRING },
+              description: "قطع الغيار المطلوبة للطلب"
+            }
+          },
+          required: [
+            "scannedComponent",
+            "detectedFault",
+            "faultPointerX",
+            "faultPointerY",
+            "detailedExplanation",
+            "solution",
+            "estimatedCost",
+            "requiredParts"
+          ]
+        }
+      }
+    });
+
+    const text = response.text;
+    if (!text) throw new Error("Empty response from Gemini");
+    const parsedData = JSON.parse(text.trim());
+    return res.json({ ...parsedData, isSimulated: false });
+  } catch (error: any) {
+    console.error("Error during live Gemini visual scan:", error);
+    const simulatedResponse = getSimulatedVisualScan(scanType, carModel);
+    return res.json({ ...simulatedResponse, isSimulated: true, error: error.message });
+  }
+});
+
 // 🔹 Mock Data Generators for robust offline testing
+function getSimulatedSelfDiagnosis(symptomArea: string, symptoms: any, smokeColor: string, carModel: string, fuelType: string) {
+  const model = carModel || "تويوتا لاندكروزر";
+  const area = symptomArea || "engine";
+  
+  const results: Record<string, any> = {
+    "engine": {
+      diagnosisName: "خلل في احتراق الخليط وضعف في كفاءة الكويلات والشرارة",
+      diagnosticSummary: `بناءً على الأعراض المدخلة لسيارة ${model}، بما في ذلك تفتفة الماكينة وضعف السحب، يتبين وجود خلل في شمعات الاحتراق (البواجي) أو تهريب في كويلات الكهرباء، مما يجعل الماكينة تعمل بجهد غير متزن. تزداد هذه حالة تفتفة وسحب المحرك سوءاً مع تشغيل مكيف الهواء مما يعرض الماكينة لحمل إضافي.`,
+      faultsList: ["شمعات احتراق منتهية العمر (Spark Plugs)", "تهريب شرارة في كويل أسطوانة معين", "اتساخ في بوابة الهواء الثروتل"],
+      urgency: "Caution",
+      estimatedCost: 450,
+      actionPlan: "ننصح بفك شمعات الاحتراق وفحص لونها ورأس السيراميك، والتحقق من عدم وجود زيت محرك في تجويف البواجي (تهريب وجه غطاء البلوف). يوصى أيضاً بتنظيف بوابة الهواء وإعادة برمجتها.",
+      requiredParts: ["طقم بواجي ليزر أصلية", "وجه غطاء بلوف", "بخاخ أسيديلكو أصلي لتنظيف البوابة"],
+      estimatedTime: "ساعتين"
+    },
+    "brakes": {
+      diagnosisName: "تآكل فحمات الفرامل مع تضرر سطح الهوبات الدوارة",
+      diagnosticSummary: `الرجفة المصاحبة للفرامل مع صدور صوت صفير معدني حاد عند الضغط تشير بقوة إلى انتهاء عمر الفحمات (القمشة) تماماً، حيث تبدأ الحديدة التحذيرية بالاحتكاك المباشر بقرص الهوب، وهو ما يسبب تجريحه ورجفة في المقود أثناء الكبح السريع.`,
+      faultsList: ["تآكل فحمات المكابح الأمامية بنسبة 95%", "اعوجاج أو خشونة في الهوبات الأمامية (Rotors)"],
+      urgency: "Immediate",
+      estimatedCost: 380,
+      actionPlan: "يجب استبدال فحمات الفرامل فوراً، وخرط الهوبات (أو استبدالها إن كانت سماكتها أقل من الحد الآمن للسلامة)، مع فحص وتنظيف كليبرات الفرامل وتشحيمها جيدا.",
+      requiredParts: ["فحمات فرامل أمامي درجة أولى", "علبة زيت فرامل DOT4 مخصص", "خدمة خرط الهوبات في المخرطة المعتمدة"],
+      estimatedTime: "ساعة ونصف"
+    },
+    "dashboard": {
+      diagnosisName: "خلل في قراءات حساس الأكسجين الخلفي أو دبة التلوث",
+      diagnosticSummary: `ظهور لمبة المحرك الصفراء (Check Engine) مترافقاً مع زيادة طفيفة في استهلاك الوقود يشير في الغالب لخلل في دورة معالجة العادم أو حساس تدفق الهواء (MAF) أو قراءات خاطئة لحساس الشكمان.`,
+      faultsList: ["اتساخ حساس تدفق الهواء (MAF Sensor)", "ضعف أداء حساس الشكمان (O2 Sensor)"],
+      urgency: "ScheduleSoon",
+      estimatedCost: 280,
+      actionPlan: "ننصح بفحص السيارة بجهاز تشخيص الأعطال لاستخراج الكود المخزن بدقة. كخطوة أولى، يمكن محاولة تنظيف حساس الهواء ببخاخ جاف خاص بالالكترونيات.",
+      requiredParts: ["بخاخ منظف حساسات جاف متطور", "حساس أكسجين أصلي (في حال ثبوت تلفه)"],
+      estimatedTime: "ساعة واحدة"
+    }
+  };
+
+  return results[area] || results["engine"];
+}
+
+function getSimulatedVisualScan(scanType: string, carModel: string) {
+  const model = carModel || "لكزس ES350";
+  
+  const results: Record<string, any> = {
+    "dashboard_lights": {
+      scannedComponent: "شاشة عداد الطبلون (Instrument Cluster HUD)",
+      detectedFault: "رمز لمبة الماكينة الصفراء مع رمز نظام مانع الانزلاق (Check Engine + Traction Control)",
+      faultPointerX: 38,
+      faultPointerY: 48,
+      detailedExplanation: `أظهر المسح البصري لطبلون سيارتك ${model} إضاءة لمبة فحص المحرك الصفراء الكلاسيكية مرافقة للمبة مانع الانزلاق. هذا الاقتران يحدث عادةً كإجراء حماية يتخذه كمبيوتر السيارة لإلغاء تنشيط نظام التحكم في الجر بشكل مؤقت بسبب رصد خلل في أداء أحد السلندرات (Misfire).`,
+      solution: "إجراء تشخيص OBD-II لمعرفة السلندر المتعطل تحديداً، والتحقق من سلامة البوجي والكويل الخاص به لتنشيط الأنظمة من جديد.",
+      estimatedCost: 350,
+      requiredParts: ["كويل دينسو أصلي بديل", "شمعة احتراق واحدة بوش"]
+    },
+    "engine_bay": {
+      scannedComponent: "مجموعة السيور وبكرات التوجيه بالمحرك (Serpentine Belt & Tensioner)",
+      detectedFault: "اهتراء وتصدع في سير المكينة الخارجي مع تذبذب في حركة بكرة الشداد",
+      faultPointerX: 52,
+      faultPointerY: 34,
+      detailedExplanation: "كشف الفحص البصري الفوري لمحرك السيارة عن وجود علامات اهتراء وشقوق عرضية واضحة على السطح الداخلي لسير المحرك، مع تذبذب غير طبيعي في بكرة الشداد مما يسبب زقزقة مستمرة نتيجة لارتخاء الضغط المطلوب.",
+      solution: "ننصح بشدة باستبدال السير الخارجي قبل انقطاعه المفاجئ الذي يؤدي لتوقف عجلة القيادة الهيدروليكية والدينامو ومضخة المياه فوراً.",
+      estimatedCost: 240,
+      requiredParts: ["سير ماكينة خارجي أصلي بضمان سنة", "بكرة شداد متكاملة مع القاعدة"]
+    },
+    "brake_pads": {
+      scannedComponent: "منظومة الهوب والفحمات الأمامية اليسرى (Front Left Brake System)",
+      detectedFault: "تآكل فحمات المكابح وتعديها للحد الآمن متبقي 1.2 ملم فقط",
+      faultPointerX: 74,
+      faultPointerY: 62,
+      detailedExplanation: "أظهر التحليل البصري التلقائي لكاميرا الفحص وصول مادة الاحتكاك في الفحمات إلى مرحلة حرجة جداً، وبداية ملامسة التنبيه المعدني لسطح قرص الهوب، مما يؤثر سلباً على مسافة الكبح وسلامة القيادة العامة.",
+      solution: "استبدال فحمات الفرامل الأمامية في أسرع وقت ممكن وعمل تنظيف وصنفرة خفيفة لسطح الهوب لتجنب الأصوات والرجفات المزعجة.",
+      estimatedCost: 400,
+      requiredParts: ["طقم فحمات فرامل أمامي ياباني أصلي", "علبة سائل غسيل مكابح بخاخ"]
+    }
+  };
+
+  return results[scanType] || results["engine_bay"];
+}
+
 function getSimulatedAcousticDiagnosis(soundType: string, carModel: string, fuelType: string) {
   const cleanModel = carModel || "تويوتا كامري";
   const cleanFuel = fuelType || "بنزين";
